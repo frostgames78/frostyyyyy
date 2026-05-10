@@ -1,0 +1,117 @@
+// bootstrap/src/importer/importer.fyyy
+// Module: Import Resolution and File Linking
+// Resolves, deduplicates, and recursively parses all imported files.
+
+import std.string
+
+// --- Import Registry ---
+// Tracks fully-resolved file paths that have already been imported
+// to prevent duplicate parsing regardless of how the file was referenced.
+
+struct ImportEntry {
+    resolved_path
+    next_entry
+}
+
+// Check if a fully-resolved path has been registered
+fn is_path_imported(registry, resolved_path) {
+    let curr = registry
+    while curr != 0 {
+        if string_equals(curr.resolved_path, resolved_path) == 1 {
+            return 1
+        }
+        curr = curr.next_entry
+    }
+    return 0
+}
+
+// Register a resolved path as imported, returns new registry head
+fn register_import(registry, resolved_path) {
+    return ImportEntry(resolved_path, registry)
+}
+
+// --- Path Resolution ---
+
+// Resolve an import path to a full filesystem path
+// - std imports: resolve relative to std_dir (e.g. "bootstrap/")
+// - relative imports: resolve relative to the importing file's directory
+fn resolve_import_path(import_node, current_dir, std_dir) {
+    let imp_path = import_node.import_path
+
+    if import_node.is_std == 1 {
+        return str_concat(std_dir, imp_path)
+    }
+    return str_concat(current_dir, imp_path)
+}
+
+// Get the directory containing a file (with trailing slash)
+fn get_file_dir(filepath) {
+    let dir = get_dir_from_path(filepath)
+    return str_concat(dir, "/")
+}
+
+// --- Recursive Import Resolver ---
+
+// Appends all statements from file_program to master_program
+fn link_statements(master_program, file_program) {
+    if master_program.statements_head == 0 {
+        master_program.statements_head = file_program.statements_head
+        return 0
+    }
+
+    let tail = master_program.statements_head
+    while tail.next_stmt != 0 {
+        tail = tail.next_stmt
+    }
+    tail.next_stmt = file_program.statements_head
+    return 0
+}
+
+// Recursively resolve and parse a file and all of its imports.
+// Uses a registry of resolved paths to prevent duplicate parsing.
+// Returns the updated import registry.
+fn resolve_file(filepath, master_program, std_dir, err_ctx, registry) {
+    // Check if already imported by resolved path
+    if is_path_imported(registry, filepath) == 1 {
+        return registry
+    }
+
+    // Register this file immediately to prevent circular imports
+    registry = register_import(registry, filepath)
+
+    // Read the source file
+    let source = readFile(filepath)
+    if source == 0 {
+        import_file_not_found(err_ctx, filepath, 0, 0)
+        return registry
+    }
+
+    // Compute the directory containing this file
+    let current_dir = get_file_dir(filepath)
+
+    // Set error context to this file
+    set_error_file(err_ctx, filepath)
+
+    // Lex and parse the file
+    let lexer = new_lexer_with_ctx(source, err_ctx)
+    let parser = new_parser_with_ctx(lexer, err_ctx)
+    let file_prog = parse_program(parser)
+
+    // 1. Recursively resolve all imports FIRST (depth-first)
+    let stmt = file_prog.statements_head
+    while stmt != 0 {
+        if stmt.type == NODE_IMPORT {
+            let resolved = resolve_import_path(stmt, current_dir, std_dir)
+            registry = resolve_file(resolved, master_program, std_dir, err_ctx, registry)
+        }
+        stmt = stmt.next_stmt
+    }
+
+    // Restore error context after processing imports
+    set_error_file(err_ctx, filepath)
+
+    // 2. Link this file's statements into the master program
+    link_statements(master_program, file_prog)
+
+    return registry
+}

@@ -1,0 +1,287 @@
+// bootstrap/src/errors/error_reporter.fyyy
+// Error collection, formatting, and reporting
+
+import "error_types.fyyy"
+import std.string
+
+// ============================================
+// Create a new error context
+// ============================================
+fn new_error_ctx() {
+    return ErrorContext(0, 0, 0, 0, 0, "", 100)
+}
+
+// ============================================
+// Set the current file being compiled
+// ============================================
+fn set_error_file(ctx, file_path) {
+    ctx.current_file = file_path
+}
+
+// ============================================
+// Core: Add an error to the context
+// ============================================
+fn add_error(ctx, category, severity, message, line, col) {
+    let err = CompileError(category, severity, message, ctx.current_file, line, col, 0, 0)
+    
+    if ctx.errors_head == 0 {
+        ctx.errors_head = err
+        ctx.errors_tail = err
+    }
+    if ctx.errors_head != 0 {
+        if ctx.errors_tail != err {
+            ctx.errors_tail.next_error = err
+            ctx.errors_tail = err
+        }
+    }
+    
+    if severity == SEV_INFO    { ctx.info_count = ctx.info_count + 1 }
+    if severity == SEV_WARNING { ctx.warning_count = ctx.warning_count + 1 }
+    if severity == SEV_ERROR   { ctx.error_count = ctx.error_count + 1 }
+    if severity == SEV_FATAL   { ctx.error_count = ctx.error_count + 1 }
+    
+    return err
+}
+
+// ============================================
+// Add an error with a hint message
+// ============================================
+fn add_error_with_hint(ctx, category, severity, message, line, col, hint) {
+    let err = add_error(ctx, category, severity, message, line, col)
+    err.hint = hint
+    return err
+}
+
+// ============================================
+// Convenience: Lexical Errors
+// ============================================
+fn lexical_error(ctx, message, line, col) {
+    return add_error(ctx, ERR_LEXICAL, SEV_ERROR, message, line, col)
+}
+
+fn lexical_warning(ctx, message, line, col) {
+    return add_error(ctx, ERR_LEXICAL, SEV_WARNING, message, line, col)
+}
+
+// ============================================
+// Convenience: Syntax Errors
+// ============================================
+fn syntax_error(ctx, message, line, col) {
+    return add_error(ctx, ERR_SYNTAX, SEV_ERROR, message, line, col)
+}
+
+fn syntax_error_expected(ctx, expected, got, line, col) {
+    let msg = str_concat("Expected ", str_concat(expected, str_concat(", got '", str_concat(got, "'"))))
+    return add_error(ctx, ERR_SYNTAX, SEV_ERROR, msg, line, col)
+}
+
+fn syntax_error_unexpected(ctx, token_str, line, col) {
+    let msg = str_concat("Unexpected token '", str_concat(token_str, "'"))
+    return add_error(ctx, ERR_SYNTAX, SEV_ERROR, msg, line, col)
+}
+
+// ============================================
+// Convenience: Semantic Errors
+// ============================================
+fn semantic_error(ctx, message, line, col) {
+    return add_error(ctx, ERR_SEMANTIC, SEV_ERROR, message, line, col)
+}
+
+fn semantic_warning(ctx, message, line, col) {
+    return add_error(ctx, ERR_SEMANTIC, SEV_WARNING, message, line, col)
+}
+
+fn undeclared_var_error(ctx, var_name, line, col) {
+    let msg = str_concat("Undeclared variable '", str_concat(var_name, "'"))
+    return add_error_with_hint(ctx, ERR_SEMANTIC, SEV_ERROR, msg, line, col, "Declare it with 'let' before use")
+}
+
+fn undeclared_prop_error(ctx, prop_name, line, col) {
+    let msg = str_concat("Unknown property '", str_concat(prop_name, "' — not defined on any struct"))
+    return add_error(ctx, ERR_SEMANTIC, SEV_ERROR, msg, line, col)
+}
+
+fn duplicate_decl_error(ctx, name, line, col) {
+    let msg = str_concat("Duplicate declaration of '", str_concat(name, "'"))
+    return add_error(ctx, ERR_SEMANTIC, SEV_ERROR, msg, line, col)
+}
+
+fn prop_conflict_warning(ctx, prop_name, struct1, struct2) {
+    let msg = str_concat("Property '", str_concat(prop_name, str_concat("' has conflicting offsets in structs '", str_concat(struct1, str_concat("' and '", str_concat(struct2, "'"))))))
+    return add_error_with_hint(ctx, ERR_SEMANTIC, SEV_WARNING, msg, 0, 0, "Ensure matching field positions or use distinct names")
+}
+
+// ============================================
+// Convenience: Runtime Errors
+// ============================================
+fn runtime_error(ctx, message, line, col) {
+    return add_error(ctx, ERR_RUNTIME, SEV_ERROR, message, line, col)
+}
+
+fn runtime_warning(ctx, message, line, col) {
+    return add_error(ctx, ERR_RUNTIME, SEV_WARNING, message, line, col)
+}
+
+// ============================================
+// Convenience: Import / Linker Errors
+// ============================================
+fn import_error(ctx, message, line, col) {
+    return add_error(ctx, ERR_IMPORT, SEV_ERROR, message, line, col)
+}
+
+fn import_file_not_found(ctx, path, line, col) {
+    let msg = str_concat("Could not open imported file: '", str_concat(path, "'"))
+    return add_error_with_hint(ctx, ERR_IMPORT, SEV_FATAL, msg, line, col, "Check the file path and ensure it exists")
+}
+
+fn import_circular_error(ctx, path, line, col) {
+    let msg = str_concat("Circular import detected: '", str_concat(path, "'"))
+    return add_error(ctx, ERR_IMPORT, SEV_ERROR, msg, line, col)
+}
+
+// ============================================
+// Convenience: Environmental Errors
+// ============================================
+fn env_error(ctx, message) {
+    return add_error(ctx, ERR_ENV, SEV_FATAL, message, 0, 0)
+}
+
+fn env_file_error(ctx, path, operation) {
+    let msg = str_concat("File ", str_concat(operation, str_concat(" failed: '", str_concat(path, "'"))))
+    return add_error(ctx, ERR_ENV, SEV_FATAL, msg, 0, 0)
+}
+
+fn env_missing_input(ctx) {
+    return add_error_with_hint(ctx, ERR_ENV, SEV_FATAL, "No input file provided", 0, 0, "Usage: frostc <input.fyyy> [--asm <output.asm>]")
+}
+
+// ============================================
+// Check if context has any errors
+// ============================================
+fn has_errors(ctx) {
+    if ctx.error_count > 0 { return 1 }
+    return 0
+}
+
+fn has_warnings(ctx) {
+    if ctx.warning_count > 0 { return 1 }
+    return 0
+}
+
+fn total_issues(ctx) {
+    return ctx.error_count + ctx.warning_count + ctx.info_count
+}
+
+// ============================================
+// Format a single error as a string
+// ============================================
+fn format_error(err) {
+    // Format: [severity] Category (file:line:col): message
+    let result = "["
+    result = str_concat(result, error_severity_prefix(err.severity))
+    result = str_concat(result, "] ")
+    result = str_concat(result, error_category_name(err.category))
+    
+    // Location info
+    let has_location = 0
+    if err.file_path != 0 {
+        if string_length(err.file_path) > 0 {
+            result = str_concat(result, " (")
+            result = str_concat(result, err.file_path)
+            has_location = 1
+        }
+    }
+    
+    if err.line_num > 0 {
+        if has_location == 0 {
+            result = str_concat(result, " (")
+            has_location = 1
+        }
+        if has_location == 1 {
+            result = str_concat(result, ":")
+        }
+        result = str_concat(result, int_to_string(err.line_num))
+        
+        if err.col_num > 0 {
+            result = str_concat(result, ":")
+            result = str_concat(result, int_to_string(err.col_num))
+        }
+    }
+    
+    if has_location == 1 {
+        result = str_concat(result, ")")
+    }
+    
+    result = str_concat(result, ": ")
+    result = str_concat(result, err.message)
+    
+    return result
+}
+
+// ============================================
+// Report all collected errors to stdout
+// ============================================
+fn report_errors(ctx) {
+    let count = total_issues(ctx)
+    if count == 0 { return 0 }
+    
+    print("")
+    print("========================================")
+    print("  Compilation Diagnostics")
+    print("========================================")
+    
+    // Print errors first, then warnings, then info
+    let pass = 0
+    while pass < 3 {
+        let target_sev = SEV_FATAL
+        if pass == 0 { target_sev = SEV_FATAL }
+        if pass == 1 { target_sev = SEV_ERROR }
+        if pass == 2 { target_sev = SEV_WARNING }
+        
+        let curr = ctx.errors_head
+        while curr != 0 {
+            if curr.severity == target_sev {
+                let formatted = format_error(curr)
+                print_str(formatted)
+                
+                if curr.hint != 0 {
+                    let hint_msg = str_concat("  -> hint: ", curr.hint)
+                    print_str(hint_msg)
+                }
+            }
+            curr = curr.next_error
+        }
+        pass = pass + 1
+    }
+    
+    // Print info messages last
+    let curr = ctx.errors_head
+    while curr != 0 {
+        if curr.severity == SEV_INFO {
+            let formatted = format_error(curr)
+            print_str(formatted)
+        }
+        curr = curr.next_error
+    }
+    
+    // Summary line
+    print("========================================")
+    let summary = ""
+    if ctx.error_count > 0 {
+        summary = str_concat(int_to_string(ctx.error_count), " error(s)")
+    }
+    if ctx.warning_count > 0 {
+        if string_length(summary) > 0 { summary = str_concat(summary, ", ") }
+        summary = str_concat(summary, str_concat(int_to_string(ctx.warning_count), " warning(s)"))
+    }
+    if ctx.info_count > 0 {
+        if string_length(summary) > 0 { summary = str_concat(summary, ", ") }
+        summary = str_concat(summary, str_concat(int_to_string(ctx.info_count), " note(s)"))
+    }
+    print_str(str_concat("  ", summary))
+    print("========================================")
+    print("")
+    
+    return ctx.error_count
+}
+

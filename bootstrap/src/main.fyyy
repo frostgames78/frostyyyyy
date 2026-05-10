@@ -1,0 +1,112 @@
+// bootstrap/src/main.fyyy
+import "lexer.fyyy"
+import "parser.fyyy"
+import "codegen.fyyy"
+import "ast.fyyy"
+import std.string
+import "errors/error_types.fyyy"
+import "errors/error_reporter.fyyy"
+import "importer/importer.fyyy"
+
+fn main() {
+    print("--- Frostyyy Self-Hosted Compiler ---")
+    
+    // Create the global error context
+    let err_ctx = new_error_ctx()
+
+    let filename = getArg(1)
+    if filename == 0 {
+        env_missing_input(err_ctx)
+        report_errors(err_ctx)
+        return 1
+    }
+
+    // --- Check if the input path exists ---
+    let check_file = readFile(filename)
+    if check_file == 0 {
+        env_file_error(err_ctx, filename, "read")
+        report_errors(err_ctx)
+        return 1
+    }
+
+    // Check for optional flags and catch typos
+    let out_file = 0
+    let arg2 = getArg(2)
+    if arg2 != 0 {
+        if string_equals(arg2, "--asm") == 0 {
+            let msg = str_concat("Unknown flag '", str_concat(arg2, "'"))
+            add_error_with_hint(err_ctx, ERR_ENV, SEV_FATAL, msg, 0, 0, "Supported flags: --asm <output.asm>")
+            report_errors(err_ctx)
+            return 1
+        }
+        
+        if string_equals(arg2, "--asm") == 1 {
+            out_file = getArg(3)
+            if out_file == 0 {
+                add_error_with_hint(err_ctx, ERR_ENV, SEV_FATAL, "--asm flag requires an output path", 0, 0, "Usage: frostc <input.fyyy> --asm <output.asm>")
+                report_errors(err_ctx)
+                return 1
+            }
+        }
+    }
+
+    // Derive std directory from input file path
+    let file_dir = get_dir_from_path(filename)
+    let parent_dir = get_dir_from_path(file_dir)
+    let std_dir = str_concat(parent_dir, "/")
+
+    print("Linking and Parsing AST...")
+    
+    let master_program = ASTProgram(NODE_PROGRAM, 0)
+    set_error_file(err_ctx, filename)
+    
+    // Use the new importer to resolve all files
+    let registry = 0
+    registry = resolve_file(filename, master_program, std_dir, err_ctx, registry)
+
+    // Check if parsing produced any errors
+    if has_errors(err_ctx) == 1 {
+        report_errors(err_ctx)
+        print("Compilation aborted due to errors.")
+        return 1
+    }
+
+    print("Generating NASM Assembly...")
+    let asm_code = generate_nasm_with_ctx(master_program, err_ctx)
+
+    // Check if codegen produced any errors
+    if has_errors(err_ctx) == 1 {
+        report_errors(err_ctx)
+        print("Compilation aborted due to errors.")
+        return 1
+    }
+
+    // Derive output filename from input if out_file is not set via flag
+    if out_file == 0 {
+        out_file = str_concat(strip_extension(filename), ".asm")
+    }
+
+    print_str(str_concat("Writing to ", str_concat(out_file, "..."))) 
+    
+    // Attempt to write the file
+    writeFile(out_file, asm_code) 
+
+    // Verify the write actually succeeded
+    let verify_write = readFile(out_file)
+    if verify_write == 0 {
+        env_file_error(err_ctx, out_file, "write")
+        add_error_with_hint(err_ctx, ERR_ENV, SEV_INFO, "Does the target directory exist?", 0, 0, "Ensure the output path directory is created first")
+        report_errors(err_ctx)
+        return 1
+    }
+
+    // Report any warnings that were collected
+    if has_warnings(err_ctx) == 1 {
+        report_errors(err_ctx)
+    }
+
+    print("Compilation Complete!")
+    return 0
+}
+
+main()

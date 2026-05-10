@@ -1,0 +1,157 @@
+// examples/switch.fyyy — Test file for all compiler fixes
+
+// Test 1: switch/case/default (replaces match)
+fn test_switch() {
+    let val = 2
+    switch val {
+        case 1: {
+            print("FAIL: should not be 1")
+        }
+        case 2: {
+            print("PASS: switch case 2")
+        }
+        default: {
+            print("FAIL: should not be default")
+        }
+    }
+    return 0
+}
+
+// Test 2: if/else and else-if chains
+fn test_else() {
+    let x = 42
+    if x == 10 {
+        print("FAIL: x is not 10")
+    } else {
+        if x == 42 {
+            print("PASS: else branch works")
+        } else {
+            print("FAIL: x should be 42")
+        }
+    }
+    return 0
+}
+
+// Test 3: Nested control flow with switch + if/else
+fn test_nested() {
+    let i = 0
+    let count = 0
+    while i < 5 {
+        if i == 0 {
+            count = count + 10
+        } else {
+            count = count + 1
+        }
+        i = i + 1
+    }
+    // count should be 10 + 1 + 1 + 1 + 1 = 14
+    if count == 14 {
+        print("PASS: nested if/else in loop")
+    } else {
+        print("FAIL: expected 14")
+    }
+    return 0
+}
+
+// Test 4: Bitwise operators
+fn test_bitwise() {
+    let a = 5   // 0101
+    let b = 3   // 0011
+    let and_result = a & b  // 0001 = 1
+    let or_result = a | b   // 0111 = 7
+    let xor_result = a ^ b  // 0110 = 6
+    let shift_left = 1 << 3 // 8
+
+    if and_result == 1 {
+        print("PASS: bitwise AND")
+    } else {
+        print("FAIL: bitwise AND")
+    }
+
+    if or_result == 7 {
+        print("PASS: bitwise OR")
+    } else {
+        print("FAIL: bitwise OR")
+    }
+
+    if xor_result == 6 {
+        print("PASS: bitwise XOR")
+    } else {
+        print("FAIL: bitwise XOR")
+    }
+
+    if shift_left == 8 {
+        print("PASS: left shift")
+    } else {
+        print("FAIL: left shift")
+    }
+    return 0
+}
+
+// Test 5: Struct with property access
+struct Point { x; y; z }
+
+fn test_struct() {
+    let p = Point(10, 20, 30)
+    if p.x == 10 {
+        print("PASS: struct field access")
+    } else {
+        print("FAIL: struct field access")
+    }
+    p.y = 99
+    if p.y == 99 {
+        print("PASS: struct field assign")
+    } else {
+        print("FAIL: struct field assign")
+    }
+    return 0
+}
+
+// Test 6: Switch with default fallthrough
+fn test_switch_default() {
+    let val = 999
+    switch val {
+        case 1: {
+            print("FAIL: should not match 1")
+        }
+        case 2: {
+            print("FAIL: should not match 2")
+        }
+        default: {
+            print("PASS: switch default case")
+        }
+    }
+    return 0
+}
+
+// Test 7: Boolean literals
+fn test_booleans() {
+    let t = true
+    let f = false
+    if t == 1 {
+        print("PASS: true == 1")
+    } else {
+        print("FAIL: true != 1")
+    }
+    if f == 0 {
+        print("PASS: false == 0")
+    } else {
+        print("FAIL: false != 0")
+    }
+    return 0
+}
+
+fn main() {
+    print("=== Frostyyy Compiler Test Suite ===")
+    test_switch()
+    test_else()
+    test_nested()
+    test_bitwise()
+    test_struct()
+    test_switch_default()
+    test_booleans()
+    print("=== All tests complete ===")
+    return 0
+}
+
+main()

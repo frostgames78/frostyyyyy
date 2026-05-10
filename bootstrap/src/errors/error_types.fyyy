@@ -1,0 +1,73 @@
+// bootstrap/src/errors/error_types.fyyy
+// Structured error management for the Frostyyy compiler
+
+import std.string
+
+// ============================================
+// Error Categories
+// ============================================
+const ERR_LEXICAL  = 1   // Invalid characters, unterminated strings, bad number literals
+const ERR_SYNTAX   = 2   // Unexpected tokens, missing delimiters, malformed expressions
+const ERR_SEMANTIC = 3   // Undeclared variables, type conflicts, duplicate declarations
+const ERR_RUNTIME  = 4   // Division by zero, null pointer, stack overflow, alloc failure
+const ERR_IMPORT   = 5   // File not found, circular imports, invalid module paths
+const ERR_ENV      = 6   // Missing tools (nasm/ld), file I/O failures, permission issues
+
+// ============================================
+// Severity Levels
+// ============================================
+const SEV_INFO    = 0    // Informational messages (hints, suggestions)
+const SEV_WARNING = 1    // Non-fatal issues that may cause unexpected behavior
+const SEV_ERROR   = 2    // Compilation errors that prevent code generation
+const SEV_FATAL   = 3    // Unrecoverable errors that halt compilation immediately
+
+// ============================================
+// Error Struct
+// ============================================
+struct CompileError {
+    category        // ERR_LEXICAL, ERR_SYNTAX, etc.
+    severity        // SEV_INFO, SEV_WARNING, etc.
+    message         // Human-readable error description
+    file_path       // Source file where the error occurred
+    line_num        // Line number (0 if unknown)
+    col_num         // Column number (0 if unknown)
+    hint            // Optional suggestion for fixing the error (0 = no hint)
+    next_error      // Linked list pointer to next error
+}
+
+// ============================================
+// Error Context — holds all errors for a compilation unit
+// ============================================
+struct ErrorContext {
+    errors_head     // First error in linked list
+    errors_tail     // Last error (for O(1) append)
+    error_count     // Total errors (SEV_ERROR + SEV_FATAL)
+    warning_count   // Total warnings
+    info_count      // Total info messages
+    current_file    // Path of file currently being compiled
+    max_errors      // Maximum errors before halting (0 = unlimited)
+}
+
+// ============================================
+// Helper: get category name string
+// ============================================
+fn error_category_name(category) {
+    if category == ERR_LEXICAL  { return "Lexical Error" }
+    if category == ERR_SYNTAX   { return "Syntax Error" }
+    if category == ERR_SEMANTIC { return "Semantic Error" }
+    if category == ERR_RUNTIME  { return "Runtime Error" }
+    if category == ERR_IMPORT   { return "Import Error" }
+    if category == ERR_ENV      { return "Environment Error" }
+    return "Unknown Error"
+}
+
+// ============================================
+// Helper: get severity prefix string
+// ============================================
+fn error_severity_prefix(severity) {
+    if severity == SEV_INFO    { return "info" }
+    if severity == SEV_WARNING { return "warning" }
+    if severity == SEV_ERROR   { return "error" }
+    if severity == SEV_FATAL   { return "fatal" }
+    return "unknown"
+}
